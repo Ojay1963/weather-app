@@ -20,7 +20,7 @@ function codeToCondition(code) {
   if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return "rain";
   if ([71, 73, 75, 77, 85, 86].includes(code)) return "snow";
   if ([95, 96, 99].includes(code)) return "storm";
-  return "default";
+  return "clear"; // fallback, never "default"
 }
 
 // === BACKGROUND HANDLER ===
@@ -30,25 +30,37 @@ function updateBackground(condition) {
   else if (condition.includes("cloud")) document.body.classList.add("cloudy");
   else if (condition.includes("rain") || condition.includes("drizzle")) document.body.classList.add("rainy");
   else if (condition.includes("snow")) document.body.classList.add("snowy");
+  else if (condition.includes("storm")) document.body.classList.add("stormy");
   else document.body.classList.add("clear");
 }
 
-// === FETCH WEATHER DATA ===
+// === FETCH WEATHER DATA (with real-time clock) ===
 async function getWeather(latitude, longitude, name, country, admin1) {
   try {
     if (!latitude || !longitude) throw new Error("Invalid coordinates");
 
-    // ✅ FIXED: added missing '=' after longitude
     const weatherResponse = await fetch(
       `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`
     );
-
     if (!weatherResponse.ok) throw new Error("Weather API error");
 
     const weatherData = await weatherResponse.json();
-
-    const { temperature, weathercode, time } = weatherData.current_weather;
+    const { temperature, weathercode } = weatherData.current_weather;
     const condition = codeToCondition(weathercode);
+
+    // === Get accurate local time ===
+    let localTime = new Date().toLocaleString(); // fallback
+    try {
+      const tzRes = await fetch(`https://api.open-meteo.com/v1/timezone?latitude=${latitude}&longitude=${longitude}`);
+      const tzData = await tzRes.json();
+      if (tzData?.timezone) {
+        const worldTimeRes = await fetch(`https://worldtimeapi.org/api/timezone/${tzData.timezone}`);
+        const worldTimeData = await worldTimeRes.json();
+        localTime = new Date(worldTimeData.datetime).toLocaleString();
+      }
+    } catch (err) {
+      console.warn("⚠️ Timezone fetch failed, using system time.");
+    }
 
     const results = document.getElementById("weatherResult");
     results.innerHTML = `
@@ -57,17 +69,17 @@ async function getWeather(latitude, longitude, name, country, admin1) {
         <p>${admin1 ? admin1 + ", " : ""}${country}</p>
       </div>
       <div class="temperature">
-        <img src="${weatherIcons[condition] || weatherIcons.default}" alt="${condition}">
+        <img src="${weatherIcons[condition]}" alt="${condition}">
         ${temperature}°C
       </div>
-      <div class="condition">${condition}</div>
-      <div class="time">Local Time: ${new Date(time).toLocaleString()}</div>
+      <div class="condition">${condition.toUpperCase()}</div>
+      <div class="time">Local Time: <strong>${localTime}</strong></div>
     `;
 
     updateBackground(condition);
   } catch (err) {
     console.error("❌ Weather fetch failed:", err);
-    alert("Unable to fetch weather data. Please check the console or try again later.");
+    alert("Unable to fetch weather data. Please check your connection or try again.");
   }
 }
 
@@ -131,26 +143,34 @@ document.getElementById("locationBtn").addEventListener("click", () => {
         const { latitude, longitude } = position.coords;
 
         const geoResponse = await fetch(
-          `https://geocoding-api.open-meteo.com/v1/reverse?latitude=${latitude}&longitude=${longitude}`
+          `https://geocoding-api.open-meteo.com/v1/reverse?latitude=${latitude}&longitude=${longitude}&language=en&count=1`
         );
-
         if (!geoResponse.ok) throw new Error("Reverse geocoding failed");
+
         const geoData = await geoResponse.json();
         const location = geoData.results && geoData.results[0];
-        const name = location?.name || "Your Location";
-        const country = location?.country || "";
-        const admin1 = location?.admin1 || "";
 
+        // If no city found, ask user to input manually
+        if (!location || !location.name) {
+          alert("Couldn't determine your city. Please type the nearest city manually.");
+          document.getElementById("cityInput").focus();
+          results.innerHTML = "";
+          return;
+        }
+
+        const { name, country, admin1 } = location;
         await getWeather(latitude, longitude, name, country, admin1);
       } catch (err) {
-        console.error(err);
+        console.error("❌ Location fetch failed:", err);
         results.innerHTML = `<p class="placeholder-text">❌ Unable to fetch location data.</p>`;
+        alert("Couldn't fetch your location. Please enter your nearest city manually.");
+        document.getElementById("cityInput").focus();
       }
     },
     (error) => {
       let message = "Unable to access your location.";
       if (error.code === error.PERMISSION_DENIED)
-        message = "Location access denied. Please enable it.";
+        message = "Location access denied. Please enable it and try again.";
       else if (error.code === error.POSITION_UNAVAILABLE)
         message = "Location unavailable.";
       else if (error.code === error.TIMEOUT)
