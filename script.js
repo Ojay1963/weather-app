@@ -20,15 +20,17 @@ function codeToCondition(code) {
   if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return "rain";
   if ([71, 73, 75, 77, 85, 86].includes(code)) return "snow";
   if ([95, 96, 99].includes(code)) return "storm";
-  return "clear"; // fallback, never "default"
+  return "clear"; // fallback
 }
 
 // === BACKGROUND HANDLER ===
 function updateBackground(condition) {
   document.body.className = "";
-  if (condition.includes("clear") || condition.includes("sunny")) document.body.classList.add("sunny");
+  if (condition.includes("clear") || condition.includes("sunny"))
+    document.body.classList.add("sunny");
   else if (condition.includes("cloud")) document.body.classList.add("cloudy");
-  else if (condition.includes("rain") || condition.includes("drizzle")) document.body.classList.add("rainy");
+  else if (condition.includes("rain") || condition.includes("drizzle"))
+    document.body.classList.add("rainy");
   else if (condition.includes("snow")) document.body.classList.add("snowy");
   else if (condition.includes("storm")) document.body.classList.add("stormy");
   else document.body.classList.add("clear");
@@ -51,10 +53,14 @@ async function getWeather(latitude, longitude, name, country, admin1) {
     // === Get accurate local time ===
     let localTime = new Date().toLocaleString(); // fallback
     try {
-      const tzRes = await fetch(`https://api.open-meteo.com/v1/timezone?latitude=${latitude}&longitude=${longitude}`);
+      const tzRes = await fetch(
+        `https://api.open-meteo.com/v1/timezone?latitude=${latitude}&longitude=${longitude}`
+      );
       const tzData = await tzRes.json();
       if (tzData?.timezone) {
-        const worldTimeRes = await fetch(`https://worldtimeapi.org/api/timezone/${tzData.timezone}`);
+        const worldTimeRes = await fetch(
+          `https://worldtimeapi.org/api/timezone/${tzData.timezone}`
+        );
         const worldTimeData = await worldTimeRes.json();
         localTime = new Date(worldTimeData.datetime).toLocaleString();
       }
@@ -79,7 +85,13 @@ async function getWeather(latitude, longitude, name, country, admin1) {
     updateBackground(condition);
   } catch (err) {
     console.error("❌ Weather fetch failed:", err);
-    alert("Unable to fetch weather data. Please check your connection or try again.");
+    const results = document.getElementById("weatherResult");
+    results.innerHTML = `
+      <p class="placeholder-text">
+        ❌ Unable to fetch weather data.<br>
+        Please check your connection or try again.
+      </p>
+    `;
   }
 }
 
@@ -114,7 +126,9 @@ async function fetchCitySuggestions(query) {
     data.results.forEach((city) => {
       const item = document.createElement("div");
       item.classList.add("suggestion-item");
-      item.textContent = `${city.name}${city.admin1 ? ", " + city.admin1 : ""}, ${city.country}`;
+      item.textContent = `${city.name}${
+        city.admin1 ? ", " + city.admin1 : ""
+      }, ${city.country}`;
       item.addEventListener("click", () => {
         cityInput.value = city.name;
         suggestionsDiv.innerHTML = "";
@@ -129,12 +143,14 @@ async function fetchCitySuggestions(query) {
 
 // === USE MY LOCATION BUTTON ===
 document.getElementById("locationBtn").addEventListener("click", () => {
+  const results = document.getElementById("weatherResult");
+
   if (!navigator.geolocation) {
-    alert("Geolocation not supported by your browser.");
+    results.innerHTML = `<p class="placeholder-text">❌ Geolocation not supported by your browser.<br>
+    Please enter your city manually.</p>`;
     return;
   }
 
-  const results = document.getElementById("weatherResult");
   results.innerHTML = `<p class="placeholder-text">📡 Getting your location...</p>`;
 
   navigator.geolocation.getCurrentPosition(
@@ -150,11 +166,15 @@ document.getElementById("locationBtn").addEventListener("click", () => {
         const geoData = await geoResponse.json();
         const location = geoData.results && geoData.results[0];
 
-        // If no city found, ask user to input manually
+        // If no city found, show inline message instead of alert
         if (!location || !location.name) {
-          alert("Couldn't determine your city. Please type the nearest city manually.");
+          results.innerHTML = `
+            <p class="placeholder-text">
+              ⚠️ Couldn't determine your exact location.<br>
+              Please enter your nearest city manually below.
+            </p>
+          `;
           document.getElementById("cityInput").focus();
-          results.innerHTML = "";
           return;
         }
 
@@ -162,23 +182,27 @@ document.getElementById("locationBtn").addEventListener("click", () => {
         await getWeather(latitude, longitude, name, country, admin1);
       } catch (err) {
         console.error("❌ Location fetch failed:", err);
-        results.innerHTML = `<p class="placeholder-text">❌ Unable to fetch location data.</p>`;
-        alert("Couldn't fetch your location. Please enter your nearest city manually.");
+        results.innerHTML = `
+          <p class="placeholder-text">
+            ❌ Unable to fetch location data.<br>
+            Please enter your nearest city manually.
+          </p>
+        `;
         document.getElementById("cityInput").focus();
       }
     },
     (error) => {
       let message = "Unable to access your location.";
       if (error.code === error.PERMISSION_DENIED)
-        message = "Location access denied. Please enable it and try again.";
+        message = "📵 Location access denied. Please enter your city manually.";
       else if (error.code === error.POSITION_UNAVAILABLE)
-        message = "Location unavailable.";
+        message = "📍 Location unavailable. Please enter your city manually.";
       else if (error.code === error.TIMEOUT)
-        message = "Location request timed out.";
+        message = "⏳ Location request timed out. Please enter your city manually.";
 
-      alert(message);
-      document.getElementById("weatherResult").innerHTML =
-        `<p class="placeholder-text">${message}</p>`;
+      document.getElementById("weatherResult").innerHTML = `
+        <p class="placeholder-text">${message}</p>
+      `;
     }
   );
 });
